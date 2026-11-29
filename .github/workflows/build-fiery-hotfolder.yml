@@ -1,6 +1,7 @@
-# Builds "Fiery Hot Folder.exe" (the desktop app, Java included) on a GitHub Windows machine.
+# Builds "Fiery Hot Folder.exe" (the desktop app, Java included) and its Setup .exe on a GitHub Windows machine.
 # GitHub → Actions → "Build Fiery Hot Folder" → Run workflow (choose the branch!) →
-# download the "FieryHotFolder-windows" artifact when it finishes.
+# download the "FieryHotFolder-windows" (portable zip) or "FieryHotFolder-setup" (installer) artifact.
+# The build itself is fiery-hotfolder/build-exe.bat, so a local build and this one are the same.
 name: Build Fiery Hot Folder
 
 on:
@@ -24,14 +25,19 @@ jobs:
           cache: maven
           cache-dependency-path: fiery-hotfolder/pom.xml
 
-      - name: Build jar and exe
-        shell: cmd
+      # jpackage on JDK 21 makes the Setup .exe with WiX 3 (not 4 or 5).
+      - name: Install WiX Toolset 3
+        shell: pwsh
         run: |
-          call mvn -q -B package || exit /b 1
-          mkdir target\jpackage-input
-          copy /y target\fiery-hotfolder-1.0.0-all.jar target\jpackage-input\
-          jpackage --type app-image --name "Fiery Hot Folder" --app-version 1.0.0 --vendor "Chithira Printers" --icon assets\app.ico --input target\jpackage-input --main-jar fiery-hotfolder-1.0.0-all.jar --main-class com.chithira.fierydesk.App --java-options "-Xmx2g" --dest dist || exit /b 1
-          copy /y fiery-hotfolder.properties "dist\Fiery Hot Folder\"
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --version 3.14.1 -y --no-progress
+          }
+          $wixBin = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset v3*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($wixBin) { Add-Content $env:GITHUB_PATH $wixBin.FullName }
+
+      - name: Build jar, exe and Setup
+        shell: cmd
+        run: call build-exe.bat installer
 
       - name: Zip
         shell: pwsh
@@ -41,3 +47,8 @@ jobs:
         with:
           name: FieryHotFolder-windows
           path: fiery-hotfolder/FieryHotFolder-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FieryHotFolder-setup
+          path: fiery-hotfolder/dist/Fiery Hot Folder-*.exe

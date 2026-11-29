@@ -170,16 +170,29 @@ dist\Fiery Hot Folder\
 1. Install **JDK 21** (e.g. Eclipse Temurin, tick "Add to PATH") and **Apache Maven** (add its `bin` to PATH).
 2. Unzip the repository and double-click **`build-exe.bat`** in the `fiery-hotfolder` folder.
 3. Edit `dist\Fiery Hot Folder\fiery-hotfolder.properties`, then copy the whole
-   `Fiery Hot Folder` folder to the shop PC (e.g. `C:\Program Files\Fiery Hot Folder`).
+   `Fiery Hot Folder` folder to the shop PC, into a folder the staff can write to (e.g. `C:\FieryHotFolder`,
+   not `C:\Program Files`, otherwise "Edit config" cannot save).
 
-`build-exe.bat installer` also creates a normal **Setup .exe** with Start-menu and
-desktop shortcuts. This needs the free WiX Toolset 3 on the build PC.
+`build-exe.bat installer` also creates a **Setup .exe** (`dist\Fiery Hot Folder-1.0.0.exe`). It needs
+**WiX Toolset 3.14** on the build PC (https://github.com/wixtoolset/wix3/releases, `bin` on PATH; JDK 21 does
+not work with WiX 4 or 5). The Setup:
+
+* installs for the current Windows user (no admin rights), with Start-menu and desktop shortcuts;
+* does not contain `fiery-hotfolder.properties`: the app creates it next to the exe on first start, so use
+  **Edit config** in the app, then **Reload config**;
+* replaces the older version when you run a newer Setup (keep `APP_VERSION` in `build-exe.bat` in step with
+  `pom.xml`). Updating or uninstalling keeps the config and `<user home>\.chithira-fiery` (outbox, logs,
+  customers).
 
 **Option B: let GitHub build it (nothing to install)**
 
 Push the repository to GitHub, open **Actions → Build Fiery Hot Folder → Run
-workflow** (choose your branch), and download the `FieryHotFolder-windows` zip when it finishes. The Print Hub
+workflow** (choose your branch), and download the `FieryHotFolder-windows` zip (portable folder) or the
+`FieryHotFolder-setup` installer when it finishes. It runs the same `build-exe.bat installer`. The Print Hub
 and the test server have their own workflows: **Build Print Hub** and **Build Mock Fiery**.
+
+The bundled Java includes `jdk.crypto.ec` for HTTPS to the Fiery and the hub; check with
+`runtime\bin\java --list-modules | findstr crypto.ec` inside the app folder.
 
 To start the app with Windows, press Win+R, type `shell:startup`, and put a
 shortcut to `Fiery Hot Folder.exe` there.
