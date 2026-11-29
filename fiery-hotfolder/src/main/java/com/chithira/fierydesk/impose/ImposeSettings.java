@@ -15,10 +15,12 @@ package com.chithira.fierydesk.impose;
  * @param backOffsetXmm / backOffsetYmm  nudge the back side to correct press registration
  * @param slug        small info line (file, N-up, side, date) in the sheet margin
  * @param mode        piece size (shrink if needed) or fit the rows × columns to the paper
+ * @param backFlip    how the back is mirrored so it lands behind the front
  */
 public record ImposeSettings(Preset item, double bleedMm, double gapMm, double marginMm, boolean allowRotate,
                              int forceCols, int forceRows, boolean fill, int quantity,
-                             double backOffsetXmm, double backOffsetYmm, boolean slug, Mode mode) {
+                             double backOffsetXmm, double backOffsetYmm, boolean slug, Mode mode,
+                             BackFlip backFlip) {
 
     /** How the grid is sized. Pieces always keep their proportions and are centred on the sheet. */
     public enum Mode {
@@ -30,6 +32,14 @@ public record ImposeSettings(Preset item, double bleedMm, double gapMm, double m
         private final String label;
         Mode(String l) { label = l; }
         @Override public String toString() { return label; }
+    }
+
+    /** Long-edge duplex ({@link BackFlip#AUTO}). */
+    public ImposeSettings(Preset item, double bleedMm, double gapMm, double marginMm, boolean allowRotate,
+                          int forceCols, int forceRows, boolean fill, int quantity,
+                          double backOffsetXmm, double backOffsetYmm, boolean slug, Mode mode) {
+        this(item, bleedMm, gapMm, marginMm, allowRotate, forceCols, forceRows, fill, quantity,
+                backOffsetXmm, backOffsetYmm, slug, mode, BackFlip.AUTO);
     }
 
     /** Older callers: piece-size mode. */
@@ -44,6 +54,6 @@ public record ImposeSettings(Preset item, double bleedMm, double gapMm, double m
 
     public ImposeSettings withItem(Preset p) {
         return new ImposeSettings(p, bleedMm, gapMm, marginMm, allowRotate,
-                forceCols, forceRows, fill, quantity, backOffsetXmm, backOffsetYmm, slug, mode);
+                forceCols, forceRows, fill, quantity, backOffsetXmm, backOffsetYmm, slug, mode, backFlip);
     }
 }

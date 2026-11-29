@@ -10,7 +10,7 @@
     <name>Chithira Fiery Hot Folder</name>
 
     <properties>
-        <maven.compiler.release>17</maven.compiler.release>
+        <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <pdfbox.version>3.0.3</pdfbox.version>
         <twelvemonkeys.version>3.12.0</twelvemonkeys.version>

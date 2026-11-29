@@ -4,7 +4,6 @@ import com.chithira.fierydesk.core.Sizing;
 import com.chithira.fierydesk.document.DocumentNormalizer;
 import com.chithira.fierydesk.document.PageSpec;
 
-import javax.imageio.ImageIO;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -15,6 +14,7 @@ import java.awt.print.PageFormat;
 import java.awt.print.Printable;
 import java.awt.print.PrinterException;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -50,10 +50,10 @@ final class ImagePages implements Printable {
         if (index != cachedIndex) {
             cached = null; // free the previous one first: print images can be large
             try {
-                BufferedImage src = ImageIO.read(files.get(index).toFile());
-                if (src == null) throw new PrinterException("Unsupported image: " + files.get(index).getFileName());
+                BufferedImage upright = DocumentNormalizer.decodeUpright(Files.readAllBytes(files.get(index)));
+                if (upright == null) throw new PrinterException("Unsupported image: " + files.get(index).getFileName());
                 // Transparency would make Java rasterise the whole page at low resolution
-                cached = DocumentNormalizer.flattenOnWhite(src);
+                cached = DocumentNormalizer.flattenOnWhite(upright);
                 cachedIndex = index;
             } catch (IOException e) {
                 throw new PrinterException("Cannot read " + files.get(index).getFileName() + ": " + e.getMessage());

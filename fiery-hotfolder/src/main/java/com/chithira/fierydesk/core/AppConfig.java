@@ -2,6 +2,7 @@ package com.chithira.fierydesk.core;
 
 import com.chithira.fierydesk.App;
 import com.chithira.fierydesk.document.FilePageSize;
+import com.chithira.fierydesk.impose.BackFlip;
 import com.chithira.fierydesk.impose.Orientation;
 import com.chithira.fierydesk.impose.Preset;
 
@@ -146,6 +147,7 @@ public final class AppConfig {
     public boolean imposeInfoLine = true;
     public double imposeBackOffsetXmm = 0;
     public double imposeBackOffsetYmm = 0;
+    public BackFlip imposeBackFlip = BackFlip.AUTO;
     public boolean autoPairFrontBack = true;
     /**
      * "Actual size – page size = file size": job attributes that carry the file's page size to the Fiery
@@ -234,6 +236,7 @@ public final class AppConfig {
         c.imposeInfoLine = bool(p, "impose.info-line", true, c);
         c.imposeBackOffsetXmm = decimal(p, "impose.back-offset-x-mm", 0, c);
         c.imposeBackOffsetYmm = decimal(p, "impose.back-offset-y-mm", 0, c);
+        c.imposeBackFlip = BackFlip.parse(p.getProperty("impose.back-flip"), BackFlip.AUTO);
         c.autoPairFrontBack = bool(p, "frontback.auto-pair", true, c);
         c.duplexAttributeName = get(p, "api.duplex-attribute-name", c.duplexAttributeName, c);
         c.pageSizeAttributes = Arrays.stream(get(p, "api.page-size-attributes", String.join(",", c.pageSizeAttributes), c).split(","))
@@ -420,6 +423,11 @@ public final class AppConfig {
                 # Nudge the back side if the press does not line up front and back exactly (mm)
                 impose.back-offset-x-mm=0
                 impose.back-offset-y-mm=0
+                # How the back is mirrored behind the front (two-sided jobs). Confirm with one test sheet.
+                # AUTO       = long-edge duplex: LEFT_RIGHT on portrait sheets, TOP_BOTTOM on landscape sheets
+                # LEFT_RIGHT = the sheet turns over its vertical edge
+                # TOP_BOTTOM = the sheet turns over its horizontal edge (backs also turned 180 degrees)
+                impose.back-flip=AUTO
 
                 # ---------------------------------------------------------------- Front and back
                 # Pair files automatically when names show it: card_front/card_back, card_F/card_B, side1/side2

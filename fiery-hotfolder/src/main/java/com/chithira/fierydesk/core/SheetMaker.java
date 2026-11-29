@@ -3,6 +3,7 @@ package com.chithira.fierydesk.core;
 import com.chithira.fierydesk.document.DocumentException;
 import com.chithira.fierydesk.document.DocumentNormalizer;
 import com.chithira.fierydesk.document.PageSpec;
+import com.chithira.fierydesk.impose.BackFlip;
 import com.chithira.fierydesk.impose.ImposeSettings;
 import com.chithira.fierydesk.impose.SheetBuilder;
 import com.chithira.fierydesk.impose.SheetLayout;
@@ -102,6 +103,7 @@ public final class SheetMaker {
                 plan.fill(),
                 j.impose() == null ? 0 : j.impose().backOffsetXmm() * ImposeSettings.PT_PER_MM,
                 j.impose() == null ? 0 : j.impose().backOffsetYmm() * ImposeSettings.PT_PER_MM,
+                j.impose() == null ? BackFlip.AUTO : j.impose().backFlip(),
                 plan.slug());
         String summary = plan.summary() + " on " + j.paperName();
         int piecesPerSheet = j.impose() == null ? 1 : plan.layout().perSheet();

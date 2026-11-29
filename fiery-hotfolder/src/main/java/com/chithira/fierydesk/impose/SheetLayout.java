@@ -8,9 +8,9 @@ import java.util.TreeSet;
  * Where every piece sits on the sheet. Units are PDF points (1/72 in), origin
  * bottom-left, like a PDF page.
  *
- * The back side is the front mirrored left↔right (the sheet turns over its long,
- * vertical edge), so each back lands exactly behind its front. Pieces turned 90°
- * on the front are turned the other way on the back, so both read upright.
+ * The back side is the front mirrored so each back lands exactly behind its front
+ * (see {@link BackFlip}): left↔right when the sheet turns over its vertical edge,
+ * top↔bottom and turned 180° when it turns over its horizontal edge.
  */
 public final class SheetLayout {
 
@@ -72,14 +72,39 @@ public final class SheetLayout {
         return perSheet() == 0 ? 0 : (int) Math.ceil(quantity / (double) perSheet());
     }
 
-    /** Back side: mirrored left↔right, opposite turn, optional press offset (pt). */
+    /** Back side for long-edge duplex ({@link BackFlip#AUTO}), with an optional press offset (pt). */
     public List<Cell> back(double offsetX, double offsetY) {
-        List<Cell> out = new ArrayList<>();
-        for (Cell c : front) {
-            out.add(new Cell(sheetW - c.x() - c.w() + offsetX, c.y() + offsetY, c.w(), c.h(),
-                    -c.rotation(), c.outerRight(), c.outerLeft(), c.outerTop(), c.outerBottom()));
+        return back(offsetX, offsetY, BackFlip.AUTO);
+    }
+
+    /** Back side mirrored the way the sheet turns over, with an optional press offset (pt). */
+    public List<Cell> back(double offsetX, double offsetY, BackFlip flip) {
+        boolean overHorizontalEdge = flip.resolve(sheetW, sheetH) == BackFlip.TOP_BOTTOM;
+        List<Cell> backCells = new ArrayList<>();
+        for (Cell frontCell : front) {
+            Cell mirrored = overHorizontalEdge ? mirroredTopBottom(frontCell) : mirroredLeftRight(frontCell);
+            backCells.add(shifted(mirrored, offsetX, offsetY));
         }
-        return out;
+        return backCells;
+    }
+
+    /** Behind a piece when the sheet turns over its vertical edge: opposite turn so the back reads upright. */
+    private Cell mirroredLeftRight(Cell frontCell) {
+        return new Cell(sheetW - frontCell.x() - frontCell.w(), frontCell.y(), frontCell.w(), frontCell.h(),
+                -frontCell.rotation(), frontCell.outerRight(), frontCell.outerLeft(),
+                frontCell.outerTop(), frontCell.outerBottom());
+    }
+
+    /** Behind a piece when the sheet turns over its horizontal edge: the artwork is also turned 180°. */
+    private Cell mirroredTopBottom(Cell frontCell) {
+        return new Cell(frontCell.x(), sheetH - frontCell.y() - frontCell.h(), frontCell.w(), frontCell.h(),
+                180 - frontCell.rotation(), frontCell.outerLeft(), frontCell.outerRight(),
+                frontCell.outerBottom(), frontCell.outerTop());
+    }
+
+    private static Cell shifted(Cell cell, double offsetX, double offsetY) {
+        return new Cell(cell.x() + offsetX, cell.y() + offsetY, cell.w(), cell.h(), cell.rotation(),
+                cell.outerLeft(), cell.outerRight(), cell.outerTop(), cell.outerBottom());
     }
 
     /** x positions of every cut line (for crop marks), shared lines counted once. */
@@ -172,7 +197,8 @@ public final class SheetLayout {
         double s = Math.min(maxScale, rot ? turned : up);
         if (s <= 0) return new SheetLayout(sheetW, sheetH, w, h, false, 0, 0, bleed, gap, true, true, 1);
         double pw = (rot ? h : w) * s, ph = (rot ? w : h) * s;
-        return new SheetLayout(sheetW, sheetH, pw, ph, rot, cols, rows, bleed, gap, true, false, s);
+        double resizedBleed = bleed * s;    // the customer's bleed is part of the artwork, so it grows/shrinks with it
+        return new SheetLayout(sheetW, sheetH, pw, ph, rot, cols, rows, resizedBleed, gap, true, false, s);
     }
 
     /**

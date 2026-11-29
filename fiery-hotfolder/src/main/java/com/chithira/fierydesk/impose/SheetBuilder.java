@@ -2,6 +2,7 @@ package com.chithira.fierydesk.impose;
 
 import com.chithira.fierydesk.document.DocumentNormalizer;
 import com.chithira.fierydesk.document.FileKind;
+import com.chithira.fierydesk.document.ImageOrientation;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -13,9 +14,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.util.Matrix;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,17 +36,18 @@ public final class SheetBuilder {
     /**
      * @param back        null for single-sided
      * @param fill        cover each piece (crop if shapes differ) instead of fitting inside it
+     * @param backFlip    how the back is mirrored so it lands behind the front
      * @param slugText    info line for the margin, or null for none ("Front"/"Back" is added)
      */
     public static byte[] build(SheetLayout layout, Side front, Side back, boolean fill,
-                               double backOffsetX, double backOffsetY, String slugText) throws IOException {
+                               double backOffsetX, double backOffsetY, BackFlip backFlip, String slugText) throws IOException {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDImageXObject frontImg = image(doc, front.image());
             page(doc, layout, layout.front, frontImg, fill, layout.cropMarks, slugText == null ? null : slugText + " · " + front.label());
             if (back != null) {
                 PDImageXObject backImg = image(doc, back.image());
                 // the back never gets crop marks (the cutter works from the front)
-                page(doc, layout, layout.back(backOffsetX, backOffsetY), backImg, fill,
+                page(doc, layout, layout.back(backOffsetX, backOffsetY, backFlip), backImg, fill,
                         false, slugText == null ? null : slugText + " · " + back.label());
             }
             doc.getDocumentInformation().setCreator("Chithira Fiery Hot Folder");
@@ -143,18 +143,21 @@ public final class SheetBuilder {
         return sb.toString();
     }
 
-    /** JPEGs are embedded as they are (no quality loss, CMYK kept); other images losslessly. */
+    /**
+     * Upright JPEGs are embedded as they are (no quality loss, CMYK kept); other images, and phone photos that must be
+     * turned upright, losslessly.
+     */
     static PDImageXObject image(PDDocument doc, Path file) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
-        if (FileKind.detect(bytes) == FileKind.JPEG) {
+        if (FileKind.detect(bytes) == FileKind.JPEG && ImageOrientation.of(bytes) == ImageOrientation.UPRIGHT) {
             try {
                 return JPEGFactory.createFromByteArray(doc, bytes);
             } catch (IOException | RuntimeException e) {
                 // unusual JPEG: fall back to decoding it
             }
         }
-        BufferedImage src = ImageIO.read(new ByteArrayInputStream(bytes));
-        if (src == null) throw new IOException("Cannot read image " + file.getFileName());
-        return LosslessFactory.createFromImage(doc, DocumentNormalizer.flattenOnWhite(src));
+        BufferedImage upright = DocumentNormalizer.decodeUpright(bytes);
+        if (upright == null) throw new IOException("Cannot read image " + file.getFileName());
+        return LosslessFactory.createFromImage(doc, DocumentNormalizer.flattenOnWhite(upright));
     }
 }

@@ -727,7 +727,7 @@ final class PendingJobsWindow extends JFrame {
         return new ImposeSettings(piece, num(bleedMm), num(gapMm), num(marginMm), cfg.imposeAllowRotation,
                 (Integer) cols.getValue(), (Integer) rows.getValue(), cfg.imposeFill, (Integer) quantity.getValue(),
                 cfg.imposeBackOffsetXmm, cfg.imposeBackOffsetYmm, cfg.imposeInfoLine,
-                (ImposeSettings.Mode) modeBox.getSelectedItem());
+                (ImposeSettings.Mode) modeBox.getSelectedItem(), cfg.imposeBackFlip);
     }
 
     /** Sheet size in points and its name, from the chosen paper; null if unknown. */
@@ -1036,7 +1036,8 @@ final class PendingJobsWindow extends JFrame {
                 if (e.back == null) return f;
                 BufferedImage backThumb = thumb(e.back, detectKind(e.back));
                 BufferedImage b = SheetPreview.render(l,
-                        l.back(cfg.imposeBackOffsetXmm * ImposeSettings.PT_PER_MM, cfg.imposeBackOffsetYmm * ImposeSettings.PT_PER_MM),
+                        l.back(cfg.imposeBackOffsetXmm * ImposeSettings.PT_PER_MM, cfg.imposeBackOffsetYmm * ImposeSettings.PT_PER_MM,
+                                cfg.imposeBackFlip),
                         backThumb, plan.fill(), false, w, 320, "Back");
                 BufferedImage both = new BufferedImage(f.getWidth() + b.getWidth() + 6, Math.max(f.getHeight(), b.getHeight()), BufferedImage.TYPE_INT_RGB);
                 Graphics2D g = both.createGraphics();

@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -25,7 +27,9 @@ import java.util.stream.Collectors;
  * Login is sent exactly like the working Postman request: username/password
  * headers plus a JSON body with apikey, username and password.
  * The session cookie from /login is kept and sent on every call; on 401 the
- * client logs in again and retries once.
+ * client logs in again and retries once. Uploads may run in parallel (virtual threads): when they all hit the same
+ * expired session only the first logs in again and the others reuse its new session, because a Fiery may end the
+ * older session on every new login.
  */
 public final class FieryClient {
 
@@ -33,6 +37,9 @@ public final class FieryClient {
 
     private final AppConfig.FieryApi api;
     private final HttpClient http;
+
+    /** Guards login/logout; a lock rather than {@code synchronized} so waiting virtual threads don't pin carriers. */
+    private final ReentrantLock sessionLock = new ReentrantLock();
 
     private volatile boolean loggedIn;
     private volatile String cookieHeader;
@@ -56,7 +63,16 @@ public final class FieryClient {
 
     // ------------------------------------------------------------- session
 
-    public synchronized void login() throws IOException, InterruptedException {
+    public void login() throws IOException, InterruptedException {
+        sessionLock.lock();
+        try {
+            sendLogin();
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    private void sendLogin() throws IOException, InterruptedException {
         Map<String, String> body = new LinkedHashMap<>();
         body.put("apikey", api.apiKey());
         body.put("username", api.username());
@@ -85,12 +101,21 @@ public final class FieryClient {
         loggedIn = true;
     }
 
-    public synchronized void logout() {
+    public void logout() {
+        sessionLock.lock();
+        try {
+            sendLogout();
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    private void sendLogout() {
         if (!loggedIn) return;
         try {
             http.send(withCookie(HttpRequest.newBuilder(URI.create(api.url(api.logoutPath())))
                             .timeout(Duration.ofSeconds(10))
-                            .POST(HttpRequest.BodyPublishers.noBody())).build(),
+                            .POST(HttpRequest.BodyPublishers.noBody()), cookieHeader).build(),
                     HttpResponse.BodyHandlers.discarding());
         } catch (Exception ignored) {
             // best effort
@@ -151,18 +176,44 @@ public final class FieryClient {
 
     private HttpResponse<String> sendWithSession(Supplier<HttpRequest.Builder> request)
             throws IOException, InterruptedException {
-        if (!loggedIn) login();
-        HttpResponse<String> res = http.send(withCookie(request.get()).build(), HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() == 401) {          // session expired
-            login();
-            res = http.send(withCookie(request.get()).build(), HttpResponse.BodyHandlers.ofString());
+        loginUnlessLoggedIn();
+        String sessionUsed = cookieHeader;
+        HttpResponse<String> response = http.send(withCookie(request.get(), sessionUsed).build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 401) {          // session expired
+            String renewedSession = loginAgainUnlessRenewed(sessionUsed);
+            response = http.send(withCookie(request.get(), renewedSession).build(), HttpResponse.BodyHandlers.ofString());
         }
-        return res;
+        return response;
     }
 
-    private HttpRequest.Builder withCookie(HttpRequest.Builder b) {
-        String c = cookieHeader;
-        return c == null ? b : b.header("Cookie", c);
+    private void loginUnlessLoggedIn() throws IOException, InterruptedException {
+        if (loggedIn) return;
+        sessionLock.lock();
+        try {
+            if (!loggedIn) sendLogin();
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    /**
+     * Logs in again after a 401, unless another call already did since {@code expiredSession} was sent.
+     *
+     * @return the session to retry with
+     */
+    private String loginAgainUnlessRenewed(String expiredSession) throws IOException, InterruptedException {
+        sessionLock.lock();
+        try {
+            boolean renewedMeanwhile = loggedIn && !Objects.equals(cookieHeader, expiredSession);
+            if (!renewedMeanwhile) sendLogin();
+            return cookieHeader;
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    private static HttpRequest.Builder withCookie(HttpRequest.Builder builder, String session) {
+        return session == null ? builder : builder.header("Cookie", session);
     }
 
     private static SSLContext trustAllContext() {

@@ -95,14 +95,20 @@ public final class DocumentNormalizer {
     }
 
     private static PDImageXObject toPdfImage(PDDocument doc, byte[] bytes, FileKind kind) throws IOException {
-        if (kind == FileKind.JPEG) {
+        if (kind == FileKind.JPEG && ImageOrientation.of(bytes) == ImageOrientation.UPRIGHT) {
             // Original JPEG data embedded: no quality loss, CMYK JPEGs stay CMYK
             return JPEGFactory.createFromByteArray(doc, bytes);
         }
-        BufferedImage src = ImageIO.read(new ByteArrayInputStream(bytes));
-        if (src == null) throw new DocumentException(
+        BufferedImage upright = decodeUpright(bytes);
+        if (upright == null) throw new DocumentException(
                 "Unsupported file type. Use PDF, JPG, PNG, TIFF, WebP, BMP or PSD.");
-        return LosslessFactory.createFromImage(doc, flattenOnWhite(src));
+        return LosslessFactory.createFromImage(doc, flattenOnWhite(upright));
+    }
+
+    /** The decoded image turned upright by its EXIF flag, or null when Java cannot read it. */
+    public static BufferedImage decodeUpright(byte[] bytes) throws IOException {
+        BufferedImage stored = ImageIO.read(new ByteArrayInputStream(bytes));
+        return stored == null ? null : ImageOrientation.apply(stored, ImageOrientation.of(bytes));
     }
 
     /** Transparent areas would otherwise print unpredictably (often black). */
@@ -119,8 +125,14 @@ public final class DocumentNormalizer {
 
     // ------------------------------------------------------ helpers for the popup
 
-    /** Pixel size of an image without decoding it fully. Empty for PDF/PS or unreadable files. */
+    /** Pixel size of an image as it should be seen (EXIF turn applied). Empty for PDF/PS or unreadable files. */
     public static Optional<Dimension> imageSize(Path file) {
+        return storedImageSize(file).map(stored -> ImageOrientation.swapsSides(ImageOrientation.of(file))
+                ? new Dimension(stored.height, stored.width) : stored);
+    }
+
+    /** Pixel size as stored in the file, without decoding it fully. */
+    private static Optional<Dimension> storedImageSize(Path file) {
         try (ImageInputStream in = ImageIO.createImageInputStream(file.toFile())) {
             if (in == null) return Optional.empty();
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
@@ -158,7 +170,7 @@ public final class DocumentNormalizer {
                     int step = Math.max(1, Math.max(r.getWidth(0), r.getHeight(0)) / maxSide);
                     ImageReadParam p = r.getDefaultReadParam();
                     p.setSourceSubsampling(step, step, 0, 0);
-                    return Optional.of(r.read(0, p));
+                    return Optional.of(ImageOrientation.apply(r.read(0, p), ImageOrientation.of(file)));
                 } finally {
                     r.dispose();
                 }
