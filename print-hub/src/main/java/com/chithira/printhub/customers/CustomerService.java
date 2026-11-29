@@ -2,6 +2,7 @@ package com.chithira.printhub.customers;
 
 import com.chithira.printhub.audit.AuditService;
 import com.chithira.printhub.common.NotFoundException;
+import com.chithira.printhub.common.TextUtils;
 import com.chithira.printhub.common.events.CustomerCreated;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -11,10 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Customer rules: one active customer per phone number, shop code C-0001 made from the id,
+ * Customer rules: one active customer per phone number and per name, shop code C-0001 made from the id,
  * and an audit row plus a {@link CustomerCreated} event for every change.
  */
 @Service
@@ -43,12 +45,11 @@ public class CustomerService {
 
     /**
      * @param source WEB or DESKTOP
-     * @throws DuplicateCustomerException if an active customer already has this phone number
+     * @throws DuplicateCustomerException if an active customer already has this phone number or name
      */
     @Transactional
     public Customer create(CustomerForm form, String source) {
-        String phone = form.cleanPhone();
-        if (phone != null) repo.findFirstByPhoneAndActiveTrue(phone).ifPresent(customer -> { throw new DuplicateCustomerException(customer); });
+        refuseDuplicates(form.getName(), form.cleanPhone(), null);
         Customer customer = new Customer();
         customer.apply(form);
         customer.setSource(source);
@@ -61,28 +62,44 @@ public class CustomerService {
         return customer;
     }
 
+    /** @throws DuplicateCustomerException if another active customer already has this phone number or name */
     @Transactional
     public Customer update(long id, CustomerForm form) {
         Customer customer = get(id);
-        String phone = form.cleanPhone();
-        if (phone != null) {
-            repo.findFirstByPhoneAndActiveTrue(phone)
-                    .filter(otherCustomer -> !Objects.equals(otherCustomer.getId(), id))
-                    .ifPresent(otherCustomer -> { throw new DuplicateCustomerException(otherCustomer); });
-        }
+        refuseDuplicates(form.getName(), form.cleanPhone(), id);
         var before = customer.toAudit();
         customer.apply(form);
         audit.record("CUSTOMER_UPDATED", "CUSTOMER", id, "Customer " + customer.getCode() + " updated", before, customer.toAudit());
         return customer;
     }
 
+    /** @throws DuplicateCustomerException when reactivating and another active customer has the same phone or name */
     @Transactional
     public void setActive(long id, boolean active) {
         Customer customer = get(id);
         if (customer.isActive() == active) return;
+        if (active) refuseDuplicates(customer.getName(), customer.getPhone(), id);
         var before = customer.toAudit();
         customer.setActive(active);
         audit.record(active ? "CUSTOMER_REACTIVATED" : "CUSTOMER_DEACTIVATED", "CUSTOMER", id,
                 "Customer " + customer.getCode() + (active ? " reactivated" : " deactivated"), before, customer.toAudit());
+    }
+
+    /**
+     * Refuses a second active customer with the same phone number or the same name (case and extra spaces ignored).
+     *
+     * @param ownId the customer being saved, which may keep its own phone and name; null for a new customer
+     */
+    private void refuseDuplicates(String name, String phone, Long ownId) {
+        if (phone != null) {
+            repo.findFirstByPhoneAndActiveTrue(phone)
+                    .filter(samePhoneCustomer -> !Objects.equals(samePhoneCustomer.getId(), ownId))
+                    .ifPresent(samePhoneCustomer -> { throw DuplicateCustomerException.samePhone(samePhoneCustomer); });
+        }
+        String lowerCaseName = TextUtils.collapseSpaces(name).toLowerCase(Locale.ROOT);
+        repo.findActiveByLowerCaseName(lowerCaseName).stream()
+                .filter(sameNameCustomer -> !Objects.equals(sameNameCustomer.getId(), ownId))
+                .findFirst()
+                .ifPresent(sameNameCustomer -> { throw DuplicateCustomerException.sameName(sameNameCustomer); });
     }
 }

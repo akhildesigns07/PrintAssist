@@ -6,13 +6,19 @@ import com.chithira.fierydesk.hub.HubCustomer;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import java.awt.*;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 
 /**
  * "Customer:" row of the Files waiting window: type part of the name, phone or code to filter the list
  * (from the hub, cached on this PC), pick the customer, or click "+ New" to add one to the hub.
+ * Opening the list and clicking "+ New" both fetch the hub's latest customers first, so a customer just added
+ * on the web or another desktop is offered instead of being added twice.
  */
 class CustomerPicker extends JPanel {
 
@@ -23,6 +29,8 @@ class CustomerPicker extends JPanel {
     private final JComboBox<HubCustomer> resultBox = new JComboBox<>();
     private final JButton newButton = new JButton("+ New");
     private Runnable onChange = () -> {};
+    /** True while the open list is closed and reopened to fit new customers (that is not staff opening it). */
+    private boolean reopeningPopup;
 
     CustomerPicker(HubConnection hub) {
         super(new BorderLayout(4, 0));
@@ -51,7 +59,12 @@ class CustomerPicker extends JPanel {
             @Override public void changedUpdate(DocumentEvent e) { refreshResults(); }
         });
         resultBox.addActionListener(e -> onChange.run());
-        newButton.addActionListener(e -> addNewCustomer());
+        resultBox.addPopupMenuListener(new PopupMenuListener() {
+            @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) { if (!reopeningPopup) hub.refreshCustomersNow(); }
+            @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {}
+            @Override public void popupMenuCanceled(PopupMenuEvent e) {}
+        });
+        newButton.addActionListener(e -> refreshThenAddNewCustomer());
         hub.addCustomerListener(() -> SwingUtilities.invokeLater(this::refreshResults));
         refreshResults();
     }
@@ -70,6 +83,7 @@ class CustomerPicker extends JPanel {
     /** Refills the list from the search text, keeping the current choice if it still matches. */
     private void refreshResults() {
         HubCustomer previous = selected();
+        boolean popupWasOpen = resultBox.isPopupVisible();
         List<HubCustomer> matches = hub.customers().search(searchField.getText(), MAX_RESULTS);
         DefaultComboBoxModel<HubCustomer> model = new DefaultComboBoxModel<>();
         model.addElement(null);
@@ -79,13 +93,66 @@ class CustomerPicker extends JPanel {
                 : matches.stream().filter(customer -> customer.id() == previous.id()).findFirst().orElse(null);
         boolean searching = !searchField.getText().isBlank();
         resultBox.setSelectedItem(keep != null ? keep : searching && matches.size() == 1 ? matches.get(0) : null);
-        if (searching && keep == null && matches.size() > 1 && searchField.hasFocus()) resultBox.showPopup();
+        if (popupWasOpen) reopenPopupToFitNewList();
+        else if (searching && keep == null && matches.size() > 1 && searchField.hasFocus()) resultBox.showPopup();
         onChange.run();
     }
 
+    private void reopenPopupToFitNewList() {
+        reopeningPopup = true;
+        try {
+            resultBox.hidePopup();
+            resultBox.showPopup();
+        } finally {
+            reopeningPopup = false;
+        }
+    }
+
+    /** "+ New": first fetch the hub's latest customers, then offer an existing customer with the typed name. */
+    private void refreshThenAddNewCustomer() {
+        newButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws InterruptedException {
+                hub.refreshCustomersAndWait();
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                newButton.setEnabled(true);
+                try {
+                    get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (ExecutionException ignored) {
+                    // the saved list is used; the hub still refuses a duplicate name
+                }
+                Optional<HubCustomer> sameName = findSameName(searchField.getText());
+                if (sameName.isPresent() && confirmUseExisting(sameName.get())) select(sameName.get());
+                else addNewCustomer();
+            }
+        }.execute();
+    }
+
+    private Optional<HubCustomer> findSameName(String typedText) {
+        boolean looksLikePhone = looksLikePhone(typedText.trim());
+        return looksLikePhone ? Optional.empty() : hub.customers().findByName(typedText);
+    }
+
+    private boolean confirmUseExisting(HubCustomer existing) {
+        int answer = JOptionPane.showConfirmDialog(this,
+                existing + "\nalready exists in the Print Hub.\n\nUse this customer?",
+                "Customer already exists", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        return answer == JOptionPane.YES_OPTION;
+    }
+
+    private static boolean looksLikePhone(String text) { return text.matches("[+0-9 ()-]{6,}"); }
+
     private void addNewCustomer() {
         String typed = searchField.getText().trim();
-        boolean looksLikePhone = typed.matches("[+0-9 ()-]{6,}");
+        boolean looksLikePhone = looksLikePhone(typed);
         NewCustomerDialog dialog = new NewCustomerDialog(SwingUtilities.getWindowAncestor(this), hub,
                 looksLikePhone ? "" : typed, looksLikePhone ? typed : "");
         HubCustomer created = dialog.showAndWait();

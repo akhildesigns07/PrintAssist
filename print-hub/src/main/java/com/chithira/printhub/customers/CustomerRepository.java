@@ -32,5 +32,9 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     Optional<Customer> findFirstByPhoneAndActiveTrue(String phone);
 
+    /** Active customers whose name, lower-cased, equals {@code lowerCaseName} (names are stored with single spaces). */
+    @Query("select c from Customer c where c.active = true and lower(c.name) = :name order by c.id")
+    List<Customer> findActiveByLowerCaseName(@Param("name") String lowerCaseName);
+
     long countByActiveTrue();
 }

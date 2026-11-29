@@ -7,8 +7,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The desktop's customer cache: full load first, then only changes; survives a restart. */
+/** The desktop's customer cache: full load first, then only changes; survives a restart; finds a customer by name. */
 class CustomerDirectoryTest {
 
     @TempDir
@@ -43,6 +44,18 @@ class CustomerDirectoryTest {
 
         assertEquals(1, afterRestart.size());
         assertEquals("C-0007", afterRestart.search("divya", 5).get(0).code());
+    }
+
+    @Test
+    void findByNameIgnoresCaseAndExtraSpaces() throws Exception {
+        FakeHubClient hub = new FakeHubClient();
+        hub.customerPages.add(new HubClient.CustomerPage(List.of(customer(4, "Anu Weddings", true)), "2026-11-21T10:00:00Z"));
+        CustomerDirectory customers = new CustomerDirectory(directory.resolve("customers.json"));
+        customers.sync(hub);
+
+        assertEquals(4L, customers.findByName("  anu   WEDDINGS ").orElseThrow().id());
+        assertTrue(customers.findByName("Anu").isEmpty());
+        assertTrue(customers.findByName("  ").isEmpty());
     }
 
     private static HubCustomer customer(long id, String name, boolean active) {

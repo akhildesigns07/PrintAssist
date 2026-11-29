@@ -24,7 +24,7 @@ public class HubClient {
     /** A page of customers and the server time to pass as {@code updatedSince} next time. */
     public record CustomerPage(List<HubCustomer> items, String serverTime) {}
 
-    /** Result of a quick add: the new customer, or the existing one with the same phone number. */
+    /** Result of a quick add: the new customer, or the existing one with the same phone number or name (with the hub's reason). */
     public record CreatedCustomer(HubCustomer customer, boolean alreadyExisted, String message) {}
 
     public static final String APP_VERSION = "fiery-hotfolder/1.0.0";
@@ -60,7 +60,7 @@ public class HubClient {
         return new CustomerPage(items, JsonParser.text(body, "serverTime"));
     }
 
-    /** Quick add from the desktop. A customer with the same phone is returned instead of a duplicate. */
+    /** Quick add from the desktop. A customer with the same phone or name is returned instead of a duplicate. */
     public CreatedCustomer createCustomer(String name, String phone, String email, String company)
             throws IOException, InterruptedException {
         Map<String, Object> fields = new LinkedHashMap<>();     // allows null for fields left empty

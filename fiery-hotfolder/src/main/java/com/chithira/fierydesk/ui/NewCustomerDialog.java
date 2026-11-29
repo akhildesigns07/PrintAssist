@@ -10,7 +10,7 @@ import java.util.concurrent.ExecutionException;
 
 /**
  * Quick add of a customer from the desktop. The customer is created in the Print Hub straight away
- * (and appears in every desktop's list). If the phone number already belongs to a customer, that customer is used.
+ * (and appears in every desktop's list). If the phone number or the name already belongs to a customer, that customer is used.
  */
 class NewCustomerDialog extends JDialog {
 
@@ -59,7 +59,7 @@ class NewCustomerDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
-    /** Shows the dialog; returns the customer created (or found by phone), or null if cancelled. */
+    /** Shows the dialog; returns the customer created (or the existing one with the same phone or name), or null if cancelled. */
     HubCustomer showAndWait() {
         setVisible(true);
         return result;
@@ -88,7 +88,7 @@ class NewCustomerDialog extends JDialog {
                     HubClient.CreatedCustomer created = get();
                     if (created.alreadyExisted()) {
                         JOptionPane.showMessageDialog(NewCustomerDialog.this,
-                                "This phone number already belongs to\n" + created.customer() + "\n\nThat customer is chosen.",
+                                alreadyExistsText(created) + "\n\nThat customer is chosen.",
                                 "Customer already exists", JOptionPane.INFORMATION_MESSAGE);
                     }
                     result = created.customer();
@@ -100,6 +100,13 @@ class NewCustomerDialog extends JDialog {
                 }
             }
         }.execute();
+    }
+
+    /** The hub's reason (same phone or same name), or a general line if an older hub gave none. */
+    private static String alreadyExistsText(HubClient.CreatedCustomer created) {
+        return created.message() == null || created.message().isBlank()
+                ? created.customer() + "\nalready exists in the Print Hub."
+                : created.message();
     }
 
     private void showError(String message) {

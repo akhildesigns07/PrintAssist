@@ -101,8 +101,12 @@ public class CustomerController {
 
     @PostMapping("/{id}/active")
     public String setActive(@PathVariable long id, @RequestParam boolean active, RedirectAttributes redirect) {
-        customers.setActive(id, active);
-        redirect.addFlashAttribute("ok", active ? "Customer reactivated" : "Customer deactivated");
+        try {
+            customers.setActive(id, active);
+            redirect.addFlashAttribute("ok", active ? "Customer reactivated" : "Customer deactivated");
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", exception.getMessage());
+        }
         return "redirect:/customers/" + id;
     }
 }

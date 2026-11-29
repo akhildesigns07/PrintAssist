@@ -12,4 +12,10 @@ public final class TextUtils {
         String t = s.trim();
         return t.isEmpty() ? null : t;
     }
+
+    /** Trimmed text with every run of spaces, tabs or line breaks reduced to one space ("" when null). */
+    public static String collapseSpaces(String text) {
+        if (text == null) return "";
+        return text.trim().replaceAll("\\s+", " ");
+    }
 }

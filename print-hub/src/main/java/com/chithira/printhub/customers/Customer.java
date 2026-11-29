@@ -57,7 +57,7 @@ public class Customer {
     void onUpdate() { updatedAt = Instant.now(); }
 
     void apply(CustomerForm form) {
-        name = form.getName().trim();
+        name = TextUtils.collapseSpaces(form.getName());
         phone = form.cleanPhone();
         email = TextUtils.clean(form.getEmail());
         company = TextUtils.clean(form.getCompany());
