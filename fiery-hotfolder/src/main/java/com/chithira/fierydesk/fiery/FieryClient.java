@@ -172,6 +172,16 @@ public final class FieryClient {
         return res.body();
     }
 
+    /** GET /jobs: raw JSON listing the jobs on the Fiery (used to find prints made from other programs). */
+    public String listJobs() throws IOException, InterruptedException {
+        HttpResponse<String> res = sendWithSession(() -> HttpRequest.newBuilder(URI.create(api.url(api.jobsPath())))
+                .timeout(api.requestTimeout())
+                .header("Accept", "application/json")
+                .GET());
+        if (res.statusCode() / 100 != 2) throw new FieryException("Could not list the Fiery jobs", res.statusCode(), res.body());
+        return res.body();
+    }
+
     // -------------------------------------------------------------- helpers
 
     private HttpResponse<String> sendWithSession(Supplier<HttpRequest.Builder> request)

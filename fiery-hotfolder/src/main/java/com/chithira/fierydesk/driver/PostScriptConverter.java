@@ -2,6 +2,7 @@ package com.chithira.fierydesk.driver;
 
 import com.chithira.fierydesk.core.Sizing;
 import com.chithira.fierydesk.document.FileKind;
+import com.chithira.fierydesk.printqueue.OwnPrintJobs;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.printing.PDFPageable;
@@ -53,6 +54,7 @@ public final class PostScriptConverter {
         try {
             PrinterJob job = PrinterJob.getPrinterJob();
             job.setJobName(jobName);
+            OwnPrintJobs.remember(jobName);
             PrintRequestAttributeSet attrs = new HashPrintRequestAttributeSet();
             attrs.add(new Copies(1));                         // copies are sent through the API instead
             attrs.add(new JobName(jobName, Locale.getDefault()));

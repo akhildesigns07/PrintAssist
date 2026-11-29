@@ -88,6 +88,20 @@ class PrintJobApiTest {
     }
 
     @Test
+    void printQueueJobFoundOnTheFieryIsFollowedByThePoller() throws Exception {
+        report(report(UUID.randomUUID().toString(), "SENT", "WINDOWS_QUEUE", "\"1020\"", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.item.status").value("SENT"));
+    }
+
+    @Test
+    void printQueueJobNotFoundOnTheFieryWaitsForCounts() throws Exception {
+        report(report(UUID.randomUUID().toString(), "SENT", "WINDOWS_QUEUE", "null", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.item.status").value("AWAITING_COUNTS"));
+    }
+
+    @Test
     void failedSendIsKeptWithItsError() throws Exception {
         report(report(UUID.randomUUID().toString(), "FAILED", "API", "null", "\"Job rejected: unsupported PDL\""))
                 .andExpect(status().isCreated())

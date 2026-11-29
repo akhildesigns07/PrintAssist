@@ -140,6 +140,7 @@ public class DashboardService {
             case "API" -> "Fiery API";
             case "DRIVER_API" -> "Fiery driver → API";
             case "DRIVER" -> "Printer driver";
+            case "WINDOWS_QUEUE" -> "Other program (print queue)";
             default -> method;
         };
     }

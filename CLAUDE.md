@@ -33,6 +33,11 @@ Build/test from each folder: `cd <project> && mvn test` / `mvn package`. Never a
 - Choosing a customer puts their name first in the instructions; `hub.cash-customers` (default `Cash`) get none.
 - `print_job` has `@Version`: concurrent poller/print-room changes fail instead of overwriting (controllers ask to repeat).
 - Changing a user's roles/active flag or resetting their password expires their sessions (`SessionRegistry`).
+- Prints from other programs (`print-queue.enabled`): the desktop polls `Win32_PrintJob` with one long-running PowerShell
+  loop (`printqueue/PrintQueueWatcher`), opens `PrintQueueJobDialog` (file name filled in, choose customer) and in parallel
+  finds the job on the Fiery (`FieryJobFinder`: newest unclaimed `GET /jobs` item with a matching title → id + paper).
+  Reported as `WINDOWS_QUEUE`; a closed popup reports without customer; no Fiery id → AWAITING_COUNTS. The app's own
+  driver prints are skipped via `OwnPrintJobs.remember(jobName)`.
 
 ## Gotchas
 - JDK PNG metadata reports `HorizontalPixelSize` inverted (px/mm): read the PNG `pHYs` chunk (`AutoSize.storedDpi`).
@@ -51,6 +56,8 @@ Build/test from each folder: `cd <project> && mvn test` / `mvn package`. Never a
 - Duplex attribute is probably `EFDuplex=True` (desktop default is `duplex=true`).
 - Custom page-size format for `PageSize`/`EFPrintSize` (standard sizes look like `13x19`).
 - `status-path` (`data.item.state`) against a full `GET /live/api/v5/jobs/{id}` reply.
+- `GET /jobs` list shape (`data.items`) and, for driver-printed jobs, the title/paper/copies/duplex field names
+  (`print-queue.fiery.*-field`); whether the Fiery title equals the Windows document name.
 
 ## Known low-priority issues (review 2026-11-23, group C)
 Dashboard table links drop Paper/Desktop filters; id-less papers grouped under one name; back image's DPI not checked;

@@ -5,6 +5,8 @@ import com.chithira.fierydesk.core.JobProcessor;
 import com.chithira.fierydesk.core.JobRequest;
 import com.chithira.fierydesk.core.SheetJob;
 import com.chithira.fierydesk.document.FilePageSize;
+import com.chithira.fierydesk.printqueue.FieryJobMatch;
+import com.chithira.fierydesk.printqueue.SpoolerJob;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -19,7 +21,7 @@ import java.util.UUID;
  * after a network failure never creates the job twice in the hub.
  *
  * @param outcome    SENT (accepted by the Fiery or the printer driver) or FAILED
- * @param sendMethod API, DRIVER_API or DRIVER
+ * @param sendMethod API, DRIVER_API, DRIVER or WINDOWS_QUEUE
  * @param sheets     copies the Fiery / printer was asked for (sheets when imposed)
  * @param fileWidthMm / fileHeightMm  the original file's own size (see {@link FilePageSize}); null if unreadable
  * @param fileSizeSource how that size was found, e.g. "image at its 600 DPI" or "PDF page"
@@ -76,6 +78,23 @@ public record JobReport(String clientJobUuid, String outcome, String fieryJobId,
                 sheet == null || sheet.back() == null ? null : name(sheet.back()), name(front), null, paperName,
                 imposed, imposed ? sheet.impose().quantity() : null, piecesPerSheet, copies,
                 sheet != null && sheet.duplex(), null, currentWindowsUser(), Instant.now(), ok ? null : error);
+    }
+
+    /**
+     * A print sent from another program and seen in the Windows print queue. With a Fiery match the hub follows
+     * the job on the Fiery (paper, copies and duplex come from the Fiery); without one it waits for counts.
+     *
+     * @param fileName the name staff confirmed in the popup (the document name, unless they changed it)
+     * @param customer the customer staff chose, or null
+     */
+    public static JobReport windowsQueue(SpoolerJob printed, Optional<FieryJobMatch> fieryJob, String fileName,
+                                         CustomerRef customer) {
+        FieryJobMatch match = fieryJob.orElse(null);
+        String reportedName = fileName == null || fileName.isBlank() ? printed.documentName() : fileName.trim();
+        return new JobReport(newUuid(), SENT, match == null ? null : match.fieryJobId(), customer, "WINDOWS_QUEUE",
+                reportedName, null, printed.documentName(), match == null ? null : match.paperId(),
+                match == null ? null : match.paperName(), false, null, null, match == null ? 1 : match.copies(),
+                match != null && match.duplex(), null, printed.owner(), printed.submittedAt(), null);
     }
 
     private static JobReport fromRequest(JobRequest request, String outcome, String fieryJobId, int sheets,

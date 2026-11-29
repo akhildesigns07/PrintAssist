@@ -17,6 +17,7 @@ import com.chithira.fierydesk.driver.DriverPrintOptions;
 import com.chithira.fierydesk.driver.DriverPrinter;
 import com.chithira.fierydesk.fiery.FieryClient;
 import com.chithira.fierydesk.fiery.FieryException;
+import com.chithira.fierydesk.printqueue.SpoolerJob;
 
 import javax.net.ssl.SSLException;
 import javax.swing.*;
@@ -62,6 +63,8 @@ public final class MainWindow {
     };
 
     private final Map<Path, Integer> rowOf = new HashMap<>();
+    /** Log rows of prints from other programs (Windows print queue). */
+    private final Map<SpoolerJob, Integer> printQueueRowOf = new HashMap<>();
     private final ExecutorService sender = daemonExecutor("fiery-sender");
     private final ExecutorService background = daemonExecutor("fiery-background");
     private final PaperCatalog catalog = new PaperCatalog();
@@ -72,6 +75,7 @@ public final class MainWindow {
     private HubConnection hub;
     private HotFolderWatcher watcher;
     private PendingJobsWindow pending;
+    private PrintQueueTracker printQueue;
     private TrayIcon tray;
 
     public MainWindow(AppConfig cfg) {
@@ -81,11 +85,13 @@ public final class MainWindow {
         hub.addStatusListener(status -> SwingUtilities.invokeLater(() -> showHubStatus(status)));
         showHubStatus(hub.status());
         pending = new PendingJobsWindow(cfg, appIcon(), hub, this::sendAll, this::printViaDriver, this::skipAll, this::refreshPapers);
+        printQueue = new PrintQueueTracker(hub, () -> fiery, catalog, appIcon(), new PrintQueueLog());
     }
 
     public void show() {
         frame.setVisible(true);
         hub.start();       // customer list + waiting job reports, in the background
+        printQueue.start(cfg);     // prints from other programs (print-queue.enabled)
 
         // Paper catalog: show the saved copy immediately, then fetch a fresh one from the Fiery
         if (catalog.loadCache()) papersLoaded();
@@ -484,6 +490,7 @@ public final class MainWindow {
         stopWatching();
         applyConfig(fresh);
         hub.reconfigure(fresh.hub);
+        printQueue.start(fresh);
         pending.setConfig(fresh);
         folderField.setText(fresh.hotFolder.toString());
         updateConfigLabel();
@@ -587,6 +594,7 @@ public final class MainWindow {
     private void exit() {
         stopWatching();
         sender.shutdown();
+        printQueue.stopAndReportOpenPrints();
         hub.stop();
         try { fiery.logout(); } catch (Exception ignored) {}
         if (tray != null) SystemTray.getSystemTray().remove(tray);
@@ -686,13 +694,35 @@ public final class MainWindow {
         });
     }
 
+    /** Shows prints from other programs in the job log: "Customer?" until staff answer, then "Reported". */
+    private final class PrintQueueLog implements PrintQueueTracker.Listener {
+        @Override
+        public void detected(SpoolerJob printed) {
+            printQueueRowOf.put(printed, log.getRowCount());
+            log.addRow(new Object[]{LocalTime.now().format(TIME), printed.documentName(), "Customer?", "",
+                    "Printed from another program to " + printed.printerName() + " – choose the customer in the popup"});
+        }
+
+        @Override
+        public void reported(SpoolerJob printed, String fieryJobId, String details) {
+            Integer row = printQueueRowOf.remove(printed);
+            if (row == null) return;
+            log.setValueAt("Reported", row, COL_STATUS);
+            log.setValueAt(fieryJobId, row, COL_JOB);
+            log.setValueAt(details, row, COL_DETAILS);
+        }
+
+        @Override
+        public void problem(String message) { statusLabel.setText("⚠ " + message); }
+    }
+
     private static final class StatusRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean focus, int r, int c) {
             Component comp = super.getTableCellRendererComponent(t, v, sel, focus, r, c);
             if (!sel) {
                 comp.setForeground(switch (String.valueOf(v)) {
-                    case "Sent", "Printed" -> new Color(0, 120, 0);
+                    case "Sent", "Printed", "Reported" -> new Color(0, 120, 0);
                     case "Failed" -> Color.RED;
                     case "Skipped" -> Color.GRAY;
                     default -> new Color(0, 70, 160);

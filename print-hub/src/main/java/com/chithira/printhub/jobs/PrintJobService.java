@@ -154,7 +154,7 @@ public class PrintJobService {
         Optional<PrintJob> existing = jobs.findByDeviceIdAndClientJobUuid(deviceId, report.clientJobUuid().toLowerCase());
         if (existing.isPresent()) return new Recorded(existing.get(), true);
 
-        if (!report.failed() && report.sendMethod().hasFieryJobId() && isBlank(report.fieryJobId())) {
+        if (!report.failed() && report.sendMethod().requiresFieryJobId() && isBlank(report.fieryJobId())) {
             throw new BusinessException("fieryJobId is required for a job sent with the Fiery API");
         }
         Device device = devices.get(deviceId);
@@ -197,12 +197,13 @@ public class PrintJobService {
     }
 
     /**
-     * Where a new job starts: FAILED if rejected; AWAITING_COUNTS for driver jobs (nothing to follow
-     * on the Fiery); otherwise SENT until the poller sees it in the Hold queue.
+     * Where a new job starts: FAILED if rejected; AWAITING_COUNTS for jobs without a Fiery job id (driver
+     * jobs, print-queue jobs not found on the Fiery: nothing to follow); otherwise SENT until the poller sees
+     * it in the Hold queue.
      */
     static PrintJobStatus initialStatus(JobReport report) {
         if (report.failed()) return FAILED;
-        if (!report.sendMethod().hasFieryJobId()) return AWAITING_COUNTS;
+        if (isBlank(report.fieryJobId())) return AWAITING_COUNTS;
         return SENT;
     }
 

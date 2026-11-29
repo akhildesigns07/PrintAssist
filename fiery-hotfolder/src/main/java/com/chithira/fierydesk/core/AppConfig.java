@@ -114,6 +114,33 @@ public final class AppConfig {
         }
     }
 
+    /**
+     * Watching the Windows print queue for prints sent from other programs (Photoshop, Word, …) to the Fiery
+     * printer, so staff can book them to a customer. The Fiery field names are settings: not yet confirmed on
+     * the real Fiery.
+     *
+     * @param enabled            false = not watched
+     * @param printerNames       Windows printers to watch; empty = {@code driver.printer-name}
+     * @param onlyMyJobs         true = only jobs printed by the Windows user running this app
+     * @param pollInterval       how often the queue is read
+     * @param fieryMatchTimeout  how long to keep looking for the job on the Fiery
+     * @param titleField / paperIdField / paperNameField / copiesField / duplexField  keys in a Fiery job item
+     */
+    public record PrintQueueSettings(boolean enabled, List<String> printerNames, boolean onlyMyJobs,
+                                     Duration pollInterval, Duration fieryMatchTimeout,
+                                     String titleField, String paperIdField, String paperNameField,
+                                     String copiesField, String duplexField) {
+
+        public static final PrintQueueSettings DISABLED = new PrintQueueSettings(false, List.of(), true,
+                Duration.ofSeconds(1), Duration.ofSeconds(60), "title", "pcmid", "media", "num copies", "duplex");
+
+        /** The printers to watch: the listed ones, else the DRIVER method's printer (may be empty). */
+        public List<String> watchedPrinters(String driverPrinterName) {
+            if (!printerNames.isEmpty()) return printerNames;
+            return driverPrinterName == null || driverPrinterName.isBlank() ? List.of() : List.of(driverPrinterName.trim());
+        }
+    }
+
     // --------------------------------------------------------------- values
 
     public Path configFile = Path.of(FILE_NAME);
@@ -166,6 +193,7 @@ public final class AppConfig {
     public Sizing lastSizing = Sizing.FIT;
 
     public HubSettings hub = HubSettings.DISABLED;
+    public PrintQueueSettings printQueue = PrintQueueSettings.DISABLED;
 
     /** Problems found while reading the file (shown to the user). */
     public final List<String> problems = new ArrayList<>();
@@ -257,6 +285,22 @@ public final class AppConfig {
                 Duration.ofSeconds(integer(p, "hub.timeout-seconds", 10, c)));
         if (c.hub.enabled() && !c.hub.isConfigured()) {
             c.problems.add("hub.enabled=true but hub.base-url or hub.api-key is empty");
+        }
+
+        c.printQueue = new PrintQueueSettings(
+                bool(p, "print-queue.enabled", false, c),
+                Arrays.stream(get(p, "print-queue.printer-names", "", c).split(","))
+                        .map(String::trim).filter(name -> !name.isEmpty()).toList(),
+                bool(p, "print-queue.only-my-jobs", true, c),
+                Duration.ofMillis(Math.max(250, integer(p, "print-queue.poll-millis", 1000, c))),
+                Duration.ofSeconds(Math.max(0, integer(p, "print-queue.fiery-match-seconds", 60, c))),
+                get(p, "print-queue.fiery.title-field", "title", c),
+                get(p, "print-queue.fiery.paper-id-field", "pcmid", c),
+                get(p, "print-queue.fiery.paper-name-field", "media", c),
+                get(p, "print-queue.fiery.copies-field", "num copies", c),
+                get(p, "print-queue.fiery.duplex-field", "duplex", c));
+        if (c.printQueue.enabled() && c.printQueue.watchedPrinters(c.driverPrinterName).isEmpty()) {
+            c.problems.add("print-queue.enabled=true but neither print-queue.printer-names nor driver.printer-name is set");
         }
 
         if (!c.fiery.baseUrl().startsWith("https://") && !c.fiery.baseUrl().startsWith("http://")) {
@@ -458,6 +502,26 @@ public final class AppConfig {
                 # true = staff must choose the customer before sending
                 hub.require-customer=true
                 hub.timeout-seconds=10
+
+                # ---------------------------------------------------------------- Prints from other programs
+                # Watches the Windows print queue of the Fiery printer. A print from Photoshop, Word, Acrobat ...
+                # opens a popup to choose the customer; the job is then found on the Fiery (job id, paper) and
+                # reported to the Print Hub like any other job. Needs the Print Hub (hub.enabled=true).
+                print-queue.enabled=false
+                # Windows printer names to watch, comma separated. Blank = driver.printer-name
+                print-queue.printer-names=
+                # true = only prints made by the Windows user running this app (shared printers)
+                print-queue.only-my-jobs=true
+                # How often the print queue is read (milliseconds, at least 250)
+                print-queue.poll-millis=1000
+                # How long to look for the job on the Fiery before reporting it without Fiery job id
+                print-queue.fiery-match-seconds=60
+                # Field names in a Fiery job (GET /jobs). CONFIRM once against your Fiery
+                print-queue.fiery.title-field=title
+                print-queue.fiery.paper-id-field=pcmid
+                print-queue.fiery.paper-name-field=media
+                print-queue.fiery.copies-field=num copies
+                print-queue.fiery.duplex-field=duplex
 
                 # ---------------------------------------------------------------- Files
                 # Image files (PNG, JPG...): CONVERT_TO_PDF (recommended) or SEND_ORIGINAL

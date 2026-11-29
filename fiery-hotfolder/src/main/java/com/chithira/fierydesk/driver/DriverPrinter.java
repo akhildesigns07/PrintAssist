@@ -1,6 +1,7 @@
 package com.chithira.fierydesk.driver;
 
 import com.chithira.fierydesk.document.FileKind;
+import com.chithira.fierydesk.printqueue.OwnPrintJobs;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.printing.PDFPageable;
@@ -151,6 +152,7 @@ public final class DriverPrinter {
             try (PDDocument doc = Loader.loadPDF(f.toFile())) {
                 job.setPageable(new PDFPageable(doc));
                 job.setJobName(f.getFileName().toString());
+                OwnPrintJobs.remember(f.getFileName().toString());
                 job.print(attributes(o, f.getFileName().toString()));
                 listener.finished(new Outcome(f, true, "Printed (PDF)"));
             } catch (Exception e) {
@@ -175,6 +177,7 @@ public final class DriverPrinter {
         try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
             job.setPageable(new PDFPageable(doc));
             job.setJobName(jobName);
+            OwnPrintJobs.remember(jobName);
             PrintRequestAttributeSet a = new HashPrintRequestAttributeSet();
             if (!o.showPrintDialog()) {
                 a.add(new JobName(jobName, Locale.getDefault()));
@@ -188,6 +191,7 @@ public final class DriverPrinter {
 
     private static void run(PrinterJob job, ImagePages pages, String jobName, DriverPrintOptions o) throws PrinterException {
         job.setJobName(jobName);
+        OwnPrintJobs.remember(jobName);
         if (o.showPrintDialog()) {
             // Settings came from the Windows dialog; don't override them
             job.setPrintable(pages);

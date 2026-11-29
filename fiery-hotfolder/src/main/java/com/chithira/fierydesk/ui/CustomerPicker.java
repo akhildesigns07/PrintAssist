@@ -29,6 +29,8 @@ class CustomerPicker extends JPanel {
     private final JComboBox<HubCustomer> resultBox = new JComboBox<>();
     private final JButton newButton = new JButton("+ New");
     private Runnable onChange = () -> {};
+    /** Refills the list when the hub's customers change; removed by {@link #stopListening()}. */
+    private final Runnable customersChangedListener = () -> SwingUtilities.invokeLater(this::refreshResults);
     /** True while the open list is closed and reopened to fit new customers (that is not staff opening it). */
     private boolean reopeningPopup;
 
@@ -65,7 +67,7 @@ class CustomerPicker extends JPanel {
             @Override public void popupMenuCanceled(PopupMenuEvent e) {}
         });
         newButton.addActionListener(e -> refreshThenAddNewCustomer());
-        hub.addCustomerListener(() -> SwingUtilities.invokeLater(this::refreshResults));
+        hub.addCustomerListener(customersChangedListener);
         refreshResults();
     }
 
@@ -79,6 +81,9 @@ class CustomerPicker extends JPanel {
     }
 
     void setOnChange(Runnable onChange) { this.onChange = onChange; }
+
+    /** For a picker in a window that is closed for good (the print-queue popup): stop following the hub. */
+    void stopListening() { hub.removeCustomerListener(customersChangedListener); }
 
     /** Refills the list from the search text, keeping the current choice if it still matches. */
     private void refreshResults() {

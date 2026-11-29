@@ -133,6 +133,8 @@ public class HubConnection {
 
     public void addCustomerListener(Runnable listener) { customerListeners.add(listener); }
 
+    public void removeCustomerListener(Runnable listener) { customerListeners.remove(listener); }
+
     public void stop() { worker.shutdownNow(); }
 
     // ------------------------------------------------------------------ background work
