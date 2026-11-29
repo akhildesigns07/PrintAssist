@@ -8,6 +8,7 @@
         <p class="text-body-secondary mb-4">Print Hub · staff login</p>
         <div class="alert alert-danger py-2" th:if="${param.error}">Wrong username or password, or the account is inactive.</div>
         <div class="alert alert-success py-2" th:if="${param.logout}">You have logged out.</div>
+        <div class="alert alert-warning py-2" th:if="${param.expired}">Your access was changed by an admin. Please log in again.</div>
         <form th:action="@{/login}" method="post">
             <div class="mb-3">
                 <label class="form-label" for="username">Username</label>

@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The desktop's copy of the hub's active customers, so the picker works instantly and while the hub is offline.
@@ -83,6 +85,20 @@ public class CustomerDirectory {
                 .sorted(Comparator.comparing(HubCustomer::name, String.CASE_INSENSITIVE_ORDER))
                 .limit(limit)
                 .toList();
+    }
+
+    /** The customer with this name, ignoring upper/lower case and extra spaces (the hub's duplicate rule). */
+    public synchronized Optional<HubCustomer> findByName(String name) {
+        String wantedName = comparableName(name);
+        if (wantedName.isEmpty()) return Optional.empty();
+        return customersById.values().stream()
+                .filter(customer -> comparableName(customer.name()).equals(wantedName))
+                .findFirst();
+    }
+
+    /** Lower-case name with single spaces, so "Anu  weddings " and "Anu Weddings" compare equal. */
+    static String comparableName(String name) {
+        return name == null ? "" : name.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     public synchronized int size() { return customersById.size(); }

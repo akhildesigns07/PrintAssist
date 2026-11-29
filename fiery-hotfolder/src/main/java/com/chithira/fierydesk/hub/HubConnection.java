@@ -6,9 +6,11 @@ import com.chithira.fierydesk.core.AppConfig.HubSettings;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -30,6 +32,7 @@ public class HubConnection {
     private final Outbox outbox = new Outbox(AppConfig.DIR.resolve("outbox"));
     private final List<Consumer<Status>> statusListeners = new CopyOnWriteArrayList<>();
     private final List<Runnable> customerListeners = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean customerRefreshQueued = new AtomicBoolean();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "print-hub");
         thread.setDaemon(true);
@@ -67,6 +70,32 @@ public class HubConnection {
     public CustomerDirectory customers() { return directory; }
 
     public int waitingReports() { return outbox.waiting(); }
+
+    /**
+     * Fetches customer changes from the hub straight away (in the background), e.g. when staff open the customer list,
+     * so a customer just added on the web or another desktop shows up and is not added twice.
+     * Extra calls while one refresh is still waiting are ignored.
+     */
+    public void refreshCustomersNow() {
+        if (client == null || !customerRefreshQueued.compareAndSet(false, true)) return;
+        worker.execute(() -> {
+            customerRefreshQueued.set(false);
+            refreshCustomers();
+        });
+    }
+
+    /**
+     * Same as {@link #refreshCustomersNow()} but waits for the answer (call from a background thread).
+     * A hub that cannot be reached is not an error here: the saved list is used.
+     */
+    public void refreshCustomersAndWait() throws InterruptedException {
+        if (client == null) return;
+        try {
+            worker.submit(this::refreshCustomers).get();
+        } catch (ExecutionException ignored) {
+            // refreshCustomers reports problems in the status line itself
+        }
+    }
 
     /** Queues a job report and tries to deliver it straight away (in the background). */
     public void report(JobReport report) {
@@ -109,12 +138,17 @@ public class HubConnection {
     // ------------------------------------------------------------------ background work
 
     private void syncNow() {
+        if (refreshCustomers()) deliverReports();
+    }
+
+    /** Brings the customer copy up to date; returns false when the hub could not be asked (status already updated). */
+    private boolean refreshCustomers() {
         HubClient current = client;
-        if (current == null) return;
+        if (current == null) return false;
         try {
             int changed = directory.sync(current);
             if (changed > 0) fireCustomersChanged();
-            deliverReports();
+            return true;
         } catch (HubException e) {
             updateStatus(e.isKeyProblem() ? new Status(State.KEY_REJECTED, "Print Hub: " + e.getMessage())
                     : new Status(State.OFFLINE, offlineText(e)));
@@ -125,6 +159,7 @@ public class HubConnection {
         } catch (RuntimeException e) {
             updateStatus(new Status(State.OFFLINE, "Print Hub: " + e));
         }
+        return false;
     }
 
     private void deliverReports() {

@@ -17,6 +17,7 @@ import java.util.Set;
 /**
  * User accounts: create with a temporary password, edit roles, deactivate, reset and change passwords.
  * Keeps at least one active admin and audits every change (never the password itself).
+ * Deactivating a user, changing their roles or resetting their password signs them out of every open browser.
  */
 @Service
 public class UserService {
@@ -27,11 +28,13 @@ public class UserService {
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
     private final AuditService audit;
+    private final UserSessions userSessions;
 
-    public UserService(AppUserRepository users, PasswordEncoder encoder, AuditService audit) {
+    public UserService(AppUserRepository users, PasswordEncoder encoder, AuditService audit, UserSessions userSessions) {
         this.users = users;
         this.encoder = encoder;
         this.audit = audit;
+        this.userSessions = userSessions;
     }
 
     public List<AppUser> all() { return users.findAllByOrderByUsername(); }
@@ -65,10 +68,12 @@ public class UserService {
         boolean losesAdmin = user.getRoles().contains(Role.ADMIN) && user.isActive() && (!roles.contains(Role.ADMIN) || !active);
         if (losesAdmin && users.countActiveAdmins() <= 1) throw new BusinessException("There must always be at least one active admin");
         if (id == actingUserId && !active) throw new BusinessException("You can't deactivate your own account");
+        boolean accessChanges = user.isActive() != active || !Set.copyOf(user.getRoles()).equals(Set.copyOf(roles));
         user.setDisplayName(displayName.isBlank() ? user.getUsername() : displayName.trim());
         user.setRoles(roles);
         user.setActive(active);
         audit.record("USER_UPDATED", "USER", id, "User " + user.getUsername() + " updated", before, user.toAudit());
+        if (accessChanges) userSessions.signOutEverywhere(user.getUsername());
     }
 
     /** New temporary password (returned once). */
@@ -79,6 +84,7 @@ public class UserService {
         user.setPasswordHash(encoder.encode(initialPassword));
         user.setMustChangePassword(true);
         audit.record("USER_PASSWORD_RESET", "USER", id, "Password reset for " + user.getUsername(), null, null);
+        userSessions.signOutEverywhere(user.getUsername());
         return initialPassword;
     }
 

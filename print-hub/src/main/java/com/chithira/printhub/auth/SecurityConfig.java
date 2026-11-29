@@ -8,11 +8,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 /**
  * Two separate doors:
@@ -20,12 +23,20 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *   <li>{@code /api/**}: desktops, header {@code X-Api-Key}, no session, no CSRF</li>
  *   <li>everything else: staff log in with their own username and password (form login, CSRF on)</li>
  * </ul>
+ * Web sessions are kept in a {@link SessionRegistry} so {@link UserSessions} can sign a user out when their access changes.
  */
 @Configuration
 public class SecurityConfig {
 
     @Bean
     PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
+
+    @Bean
+    SessionRegistry sessionRegistry() { return new SessionRegistryImpl(); }
+
+    /** Tells the session registry when a browser session ends, so it doesn't keep old sessions forever. */
+    @Bean
+    HttpSessionEventPublisher httpSessionEventPublisher() { return new HttpSessionEventPublisher(); }
 
     @Bean
     @Order(1)
@@ -43,7 +54,7 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain web(HttpSecurity http, AppUserRepository users) throws Exception {
+    SecurityFilterChain web(HttpSecurity http, AppUserRepository users, SessionRegistry sessionRegistry) throws Exception {
         SavedRequestAwareAuthenticationSuccessHandler loginSuccessHandler = new SavedRequestAwareAuthenticationSuccessHandler() {
             @Override
             public void onAuthenticationSuccess(jakarta.servlet.http.HttpServletRequest request, HttpServletResponse response,
@@ -61,6 +72,9 @@ public class SecurityConfig {
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(form -> form.loginPage("/login").successHandler(loginSuccessHandler).failureUrl("/login?error").permitAll())
+                .sessionManagement(session -> session.maximumSessions(-1)       // any number of browsers per user
+                        .sessionRegistry(sessionRegistry)
+                        .expiredUrl("/login?expired"))
                 .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/login?logout"));
         return http.build();
     }
